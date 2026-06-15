@@ -1,0 +1,223 @@
+{
+  "info": {
+    "_postman_id": "c5aa64d2-8f1a-4bb5-bd1a-2f3f4c5d6e7f",
+    "name": "Тестовое задание QIWI",
+    "description": "Коллекция для тестового задания: проверка доступности сервиса, баланса, создания платежа и его исполнения.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Доступность сервиса - профиль",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/person-profile/v1/profile/current?authInfoEnabled=true&contractInfoEnabled=true&userInfoEnabled=true",
+          "host": ["edge.qiwi.com"],
+          "path": ["person-profile", "v1", "profile", "current"],
+          "query": [
+            { "key": "authInfoEnabled", "value": "true" },
+            { "key": "contractInfoEnabled", "value": "true" },
+            { "key": "userInfoEnabled", "value": "true" }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('JSON response', function () {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "pm.test('Profile schema is present', function () {",
+              "  pm.expect(body).to.have.property('authInfo');",
+              "  pm.expect(body).to.have.property('contractInfo');",
+              "  pm.expect(body.authInfo).to.have.property('personId');",
+              "  pm.expect(body.contractInfo).to.have.property('contractId');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Проверка баланса - рублевый счет",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/funding-sources/v2/persons/{{walletId}}/accounts?alias=qw_wallet_rub&timeout=1000",
+          "host": ["edge.qiwi.com"],
+          "path": ["funding-sources", "v2", "persons", "{{walletId}}", "accounts"],
+          "query": [
+            { "key": "alias", "value": "qw_wallet_rub" },
+            { "key": "timeout", "value": "1000" }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "const rubAccount = (body.accounts || []).find(function (item) { return item.alias === 'qw_wallet_rub'; });",
+              "",
+              "pm.test('Ruble account exists', function () {",
+              "  pm.expect(rubAccount, 'qw_wallet_rub should be present').to.be.ok;",
+              "});",
+              "",
+              "pm.test('Balance is positive', function () {",
+              "  pm.expect(rubAccount.hasBalance).to.eql(true);",
+              "  pm.expect(Number(rubAccount.balance.amount)).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Создание платежа - 1 рубль",
+      "request": {
+        "method": "POST",
+        "event": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.environment.set('paymentRequestId', String(Date.now()));"
+              ]
+            }
+          }
+        ],
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{paymentRequestId}}\",\n  \"sum\": {\n    \"amount\": 1,\n    \"currency\": \"643\"\n  },\n  \"paymentMethod\": {\n    \"type\": \"Account\",\n    \"accountId\": \"643\"\n  },\n  \"comment\": \"QA test payment\",\n  \"fields\": {\n    \"account\": \"{{p2pReceiver}}\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/sinap/api/v2/terms/99/payments",
+          "host": ["edge.qiwi.com"],
+          "path": ["sinap", "api", "v2", "terms", "99", "payments"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "pm.test('Payment accepted', function () {",
+              "  pm.expect(body).to.have.property('transaction');",
+              "  pm.expect(body.transaction.state.code).to.eql('Accepted');",
+              "  pm.expect(body.terms).to.eql('99');",
+              "  pm.expect(body.sum.amount).to.eql(1);",
+              "  pm.expect(body.sum.currency).to.eql('643');",
+              "});",
+              "",
+              "pm.environment.set('createdTransactionId', body.transaction.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Исполнение платежа - статус транзакции",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/payment-history/v2/transactions/{{createdTransactionId}}?type=OUT",
+          "host": ["edge.qiwi.com"],
+          "path": ["payment-history", "v2", "transactions", "{{createdTransactionId}}"],
+          "query": [
+            { "key": "type", "value": "OUT" }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Created transaction ID is set', function () {",
+              "  pm.expect(pm.environment.get('createdTransactionId')).to.be.ok;",
+              "});",
+              "",
+              "pm.test('HTTP 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "pm.test('Transaction moved to final state', function () {",
+              "  pm.expect(body.status).to.eql('SUCCESS');",
+              "  pm.expect(body.sum.amount).to.eql(1);",
+              "  pm.expect(body.sum.currency).to.eql(643);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
